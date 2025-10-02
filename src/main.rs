@@ -65,6 +65,29 @@ fn read_edid(edid_path: &str) -> anyhow::Result<()> {
         println!("Gamma: {}", gamma);
     }
 
+    println!("\n--- Detailed Timing Descriptors ---");
+    for timing in edid.timings.detailed_timings.iter() {
+        let pixel_clock_khz = timing.pixel_clock_khz as f64;
+        let h_active = timing.h_active as f64;
+        let h_blank = timing.h_blank as f64;
+        let v_active = timing.v_active as f64;
+        let v_blank = timing.v_blank as f64;
+
+        if pixel_clock_khz > 0.0 {
+            let h_total = h_active + h_blank;
+            let v_total = v_active + v_blank;
+
+            if v_total > 0.0 {
+                let h_freq_hz = pixel_clock_khz * 1000.0 / h_total;
+                let v_freq_hz = h_freq_hz / v_total;
+
+                println!("  Pixel Clock: {:.2} MHz", pixel_clock_khz / 1000.0);
+                println!("  Horizontal Refresh Rate: {:.2} kHz", h_freq_hz / 1000.0);
+                println!("  Vertical Refresh Rate: {:.2} Hz", v_freq_hz);
+            }
+        }
+    }
+
 
     Ok(())
 }

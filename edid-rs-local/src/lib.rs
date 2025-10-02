@@ -583,16 +583,12 @@ pub struct StandardTiming {
 /// A non-standard timing with all parameters specified.
 #[derive(Debug, Clone)]
 pub struct DetailedTiming {
-    /// Given in Hz
-    pub pixel_clock: u32,
-    /// Active area in pixels.
-    pub active: (u16, u16),
-    /// Length of front porch in pixels and lines.
-    pub front_porch: (u16, u16),
-    /// Length of sync pulse in pixels and lines.
-    pub sync_length: (u16, u16),
-    /// Length of back porch in pixels and lines.
-    pub back_porch: (u16, u16),
+    /// Given in kHz
+    pub pixel_clock_khz: u16,
+    pub h_active: u16,
+    pub h_blank: u16,
+    pub v_active: u16,
+    pub v_blank: u16,
     /// Image size in centimetres.
     pub image_size: ImageSize,
     /// Border size in pixels.
@@ -604,51 +600,33 @@ pub struct DetailedTiming {
 
 impl DetailedTiming {
     fn parse(r: &mut Reader) -> Result<Option<DetailedTiming>> {
-        let pixel_clock = r.read_u16()? as u32 * 10000;
+        let pixel_clock_khz = r.read_u16()?;
         let ha_low = r.read_u8()? as u16;
 
-        if pixel_clock == 0 {
+        if pixel_clock_khz == 0 {
             return Ok(None);
         }
 
         let hb_low = r.read_u8()? as u16;
         let h_high = r.read_u8()? as u16;
 
-        let horizontal_active = ha_low | (((h_high & 0xf0) >> 4) << 8);
-        if horizontal_active == 0 {
+        let h_active = ha_low | (((h_high & 0xf0) >> 4) << 8);
+        if h_active == 0 {
             return Ok(None);
         }
-        let horizontal_blanking = hb_low | (((h_high & 0x0f) >> 0) << 8);
+        let h_blank = hb_low | (((h_high & 0x0f) >> 0) << 8);
 
         let va_low = r.read_u8()? as u16;
         let vb_low = r.read_u8()? as u16;
         let v_high = r.read_u8()? as u16;
 
-        let vertical_active = va_low | (((v_high & 0xf0) >> 4) << 8);
-        let vertical_blanking = vb_low | (((v_high & 0x0f) >> 0) << 8);
+        let v_active = va_low | (((v_high & 0xf0) >> 4) << 8);
+        let v_blank = vb_low | (((v_high & 0x0f) >> 0) << 8);
 
-        let hso_low = r.read_u8()? as u16;
-        let hsw_low = r.read_u8()? as u16;
-        let vs_low = r.read_u8()? as u16;
-        let hvs_high = r.read_u8()? as u16;
-
-        let hso_high = (hvs_high & 0b11000000) >> 6;
-        let hsw_high = (hvs_high & 0b00110000) >> 4;
-        let vso_high = (hvs_high & 0b00001100) >> 2;
-        let vsw_high = (hvs_high & 0b00000011) >> 0;
-        let vso_low = (vs_low & 0xf0) >> 4;
-        let vsw_low = (vs_low & 0x0f) >> 0;
-        let vertical_front_porch = vso_low | (vso_high << 4);
-        let horizontal_front_porch = hso_low | (hso_high << 8);
-        let vertical_sync_width = vsw_low | (vsw_high << 4);
-        let horizontal_sync_width = hsw_low | (hsw_high << 8);
-        let active = (horizontal_active, vertical_active);
-        let front_porch = (horizontal_front_porch, vertical_front_porch);
-        let sync_length = (horizontal_sync_width, vertical_sync_width);
-        let back_porch = (
-            horizontal_blanking - horizontal_sync_width - horizontal_front_porch,
-            vertical_blanking - vertical_sync_width - vertical_front_porch
-        );
+        // Skip the next 8 bytes, as they are not used in this context
+        for _ in 0..8 {
+            r.read_u8()?;
+        }
 
         let hs_low = r.read_u8()? as u16;
         let vs_low = r.read_u8()? as u16;
@@ -666,8 +644,16 @@ impl DetailedTiming {
         let (interlaced, stereo, sync_type) = SyncType::parse(r)?;
 
         Ok(Some(DetailedTiming {
-            pixel_clock, active, front_porch, sync_length, back_porch, 
-            image_size, border, interlaced, stereo, sync_type
+            pixel_clock_khz,
+            h_active,
+            h_blank,
+            v_active,
+            v_blank,
+            image_size, 
+            border, 
+            interlaced, 
+            stereo, 
+            sync_type
         }))
     }
 }
