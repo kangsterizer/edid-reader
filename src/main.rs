@@ -66,7 +66,8 @@ fn read_edid(edid_path: &str) -> anyhow::Result<()> {
     }
 
     println!("\n--- Detailed Timing Descriptors ---");
-    for timing in edid.timings.detailed_timings.iter() {
+    for (i, timing) in edid.timings.detailed_timings.iter().enumerate() {
+        println!("\n  Timing {}", i + 1);
         let pixel_clock_hz = timing.pixel_clock_hz as f64;
         let h_active = timing.h_active as f64;
         let h_blank = timing.h_blank as f64;
@@ -78,12 +79,23 @@ fn read_edid(edid_path: &str) -> anyhow::Result<()> {
             let v_total = v_active + v_blank;
 
             if v_total > 0.0 {
-                let h_freq_hz = pixel_clock_hz / h_total;
-                let v_freq_hz = h_freq_hz / v_total;
+                let refresh_rate = pixel_clock_hz / (h_total * v_total);
 
-                println!("  Pixel Clock: {:.2} MHz", pixel_clock_hz / 1_000_000.0);
-                println!("  Horizontal Refresh Rate: {:.2} kHz", h_freq_hz / 1000.0);
-                println!("  Vertical Refresh Rate: {:.2} Hz", v_freq_hz);
+                println!(
+                    "  {}x{}@{:.2}hz (Pixel Clock {:.2}Mhz)",
+                    timing.h_active,
+                    timing.v_active,
+                    refresh_rate,
+                    pixel_clock_hz / 1_000_000.0
+                );
+                println!(
+                    "    H: {} active, {} blank, {} total",
+                    timing.h_active, timing.h_blank, h_total
+                );
+                println!(
+                    "    V: {} active, {} blank, {} total",
+                    timing.v_active, timing.v_blank, v_total
+                );
             }
         }
     }

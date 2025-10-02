@@ -15,6 +15,22 @@ fn test_read_valid_edid_file() {
 }
 
 #[test]
+fn test_detailed_timing_output() {
+    let mut cmd = Command::cargo_bin("edid-reader").unwrap();
+    cmd.arg("--read")
+        .arg("tests/data/edid_zbook_g1a_2025.bin");
+
+    cmd.assert()
+        .success()
+        .stdout(predicate::str::contains("2880x1800@120.00hz (Pixel Clock 652.27Mhz)"))
+        .stdout(predicate::str::contains("H: 2880 active, 100 blank, 2980 total"))
+        .stdout(predicate::str::contains("V: 1800 active, 24 blank, 1824 total"))
+        .stdout(predicate::str::contains("2880x1800@48.00hz (Pixel Clock 652.27Mhz)"))
+        .stdout(predicate::str::contains("V: 1800 active, 2760 blank, 4560 total"))
+        .stdout(predicate::str::contains("Timing 3").not());
+}
+
+#[test]
 fn test_no_args_lists_displays() {
     let mut cmd = Command::cargo_bin("edid-reader").unwrap();
     cmd.assert()

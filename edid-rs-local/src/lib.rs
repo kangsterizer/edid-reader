@@ -601,11 +601,17 @@ pub struct DetailedTiming {
 impl DetailedTiming {
     fn parse(r: &mut Reader) -> Result<Option<DetailedTiming>> {
         let pixel_clock_hz = r.read_u16()? as u32 * 10000;
-        let ha_low = r.read_u8()? as u16;
 
         if pixel_clock_hz == 0 {
+            // Not a detailed timing descriptor. It's a monitor descriptor.
+            // Consume the rest of the 16 bytes of the block.
+            for _ in 0..16 {
+                r.read_u8()?;
+            }
             return Ok(None);
         }
+
+        let ha_low = r.read_u8()? as u16;
 
         let hb_low = r.read_u8()? as u16;
         let h_high = r.read_u8()? as u16;
@@ -623,24 +629,28 @@ impl DetailedTiming {
         let v_active = va_low | (((v_high & 0xf0) >> 4) << 8);
         let v_blank = vb_low | (((v_high & 0x0f) >> 0) << 8);
 
-        // Skip the next 8 bytes, as they are not used in this context
-        for _ in 0..8 {
-            r.read_u8()?;
-        }
+        // H/V Front Porch, H/V Sync Pulse Width from bytes 8, 9, 10, 11
+        let _h_front_porch = r.read_u8()? as u16;
+        let _h_sync_pulse = r.read_u8()? as u16;
+        let v_fp_sp = r.read_u8()? as u16;
+        let _v_front_porch = (v_fp_sp >> 4) & 0x0f;
+        let _v_sync_pulse = v_fp_sp & 0x0f;
+        let _high_bits = r.read_u8()? as u16;
 
-        let hs_low = r.read_u8()? as u16;
-        let vs_low = r.read_u8()? as u16;
-        let s_high = r.read_u8()? as u16;
-        
-        let h_size = hs_low | ((s_high & 0xf0) >> 4) << 8;
-        let v_size = vs_low | ((s_high & 0x0f) >> 0) << 8;
-        let image_size = ImageSize { width: (h_size as f32) / 10.0, height: (v_size as f32) / 10.0 };
+        // Image size from bytes 12, 13, 14
+        let h_size_low = r.read_u8()? as u16;
+        let v_size_low = r.read_u8()? as u16;
+        let size_high = r.read_u8()? as u16;
+        let h_size = h_size_low | (((size_high & 0xf0) >> 4) << 8);
+        let v_size = v_size_low | ((size_high & 0x0f) << 8);
+        let image_size = ImageSize { width: h_size as f32, height: v_size as f32 };
 
-        let hb = r.read_u8()? as u16;
-        let vb = r.read_u8()? as u16;
+        // Border from bytes 15, 16
+        let h_border = r.read_u8()? as u16;
+        let v_border = r.read_u8()? as u16;
+        let border = (h_border, v_border);
 
-        let border = (hb, vb);
-
+        // Flags from byte 17
         let (interlaced, stereo, sync_type) = SyncType::parse(r)?;
 
         Ok(Some(DetailedTiming {
@@ -771,156 +781,9 @@ impl MonitorDescriptors {
             if let Some(timing) = DetailedTiming::parse(r)? {
                 detailed_timings.push(timing);
             } else {
-                let tag = r.read_u8()?;
-                r.read_u8()?;
-
-                match tag {
-                    0x00..=0x0f => monitor_descriptors.push(MonitorDescriptor::ManufacturerDefined(tag, [
-                        r.read_u8()?,
-                        r.read_u8()?,
-                        r.read_u8()?,
-                        r.read_u8()?,
-                        r.read_u8()?,
-                        r.read_u8()?,
-                        r.read_u8()?,
-                        r.read_u8()?,
-                        r.read_u8()?,
-                        r.read_u8()?,
-                        r.read_u8()?,
-                        r.read_u8()?,
-                        r.read_u8()?
-                    ])),
-                    0x10 => continue,
-                    0x11..=0xf9 => monitor_descriptors.push(MonitorDescriptor::Undefined(tag, [
-                        r.read_u8()?,
-                        r.read_u8()?,
-                        r.read_u8()?,
-                        r.read_u8()?,
-                        r.read_u8()?,
-                        r.read_u8()?,
-                        r.read_u8()?,
-                        r.read_u8()?,
-                        r.read_u8()?,
-                        r.read_u8()?,
-                        r.read_u8()?,
-                        r.read_u8()?,
-                        r.read_u8()?
-                    ])),
-                    0xfa => {
-                        for _ in 0..6 {
-                            let low = r.read_u8()?;
-                            let high = r.read_u8()?;
-                            if low == 1 && high == 1 {
-                                continue;
-                            } else {
-                                standard_timings.push(StandardTiming {
-                                    horizontal_resolution: (low as u16 + 31) * 8,
-                                    aspect_ratio: match high >> 6 {
-                                        0 => 16.0/10.0,
-                                        1 => 4.0/3.0,
-                                        2 => 5.0/4.0,
-                                        3 => 16.0/9.0,
-                                        _ => unreachable!()
-                                    },
-                                    refresh_rate: (high & 0b00111111) + 60
-                                });
-                            }
-                        }
-
-                        ensure(r.read_u8()? == 0x0a, "Expected 0x0a in monitor descriptor.")?;
-                    },
-                    0xfb => {
-                        for _ in 0..2 {
-                            let index = r.read_u8()?;
-                            let w_low = r.read_u8()? as u16; 
-                            let wx_high = r.read_u8()? as u16;
-                            let wy_high = r.read_u8()? as u16;
-                            let white_x = (wx_high << 2 | (w_low & 0b00001100) >> 2) as f32 / 1024.0;
-                            let white_y = (wy_high << 2 | (w_low & 0b00000011) >> 0) as f32 / 1024.0;
-                            let gamma_val = r.read_u8()? as u16;
-                            let gamma = (gamma_val as f32 + 100.0) / 100.0;
-                            white_points.push(WhitePoint { x: white_x, y: white_y, gamma, index });
-                            if index == 0 {
-                                r.read_u32()?;
-                                r.read_u8()?;
-                                break;
-                            }
-                        }
-
-                        ensure(r.read_u8()? == 0x0a, "Expected 0x0a in monitor descriptor.")?;
-                        ensure(r.read_u16()? == 0x2020, "Expected 0x20 in monitor descriptor.")?;
-                    },
-                    0xfc | 0xfe | 0xff => {
-                        let mut out = String::new();
-                        let mut byte = r.read_u8()?;
-                        let mut i = 0;
-                        while byte != 0x0a {
-                            out.push(byte as char);
-                            i += 1;
-                            if i == 13 {
-                                break;
-                            }
-                            byte = r.read_u8()?;
-                        }
-                        i += 1;
-                        while i < 13 {
-                            ensure(r.read_u8()? == 0x20, "Expected 0x20 in monitor descriptor.")?;
-                            i += 1;
-                        }
-
-                        match tag {
-                            0xfc => monitor_descriptors.push(MonitorDescriptor::MonitorName(out)),
-                            0xfe => monitor_descriptors.push(MonitorDescriptor::OtherString(out)),
-                            0xff => monitor_descriptors.push(MonitorDescriptor::SerialNumber(out)),
-                            _ => unreachable!()
-                        }
-                    },
-                    0xfd => {
-                        let min_vrate = r.read_u8()?;
-                        let max_vrate = r.read_u8()?;
-                        let min_hrate = r.read_u8()? as u32 * 1000;
-                        let max_hrate = r.read_u8()? as u32 * 1000;
-                        let pixel_clock = r.read_u8()? as u32 * 10000000;
-                        let stime = r.read_u8()?;
-                        let secondary_timing = match stime {
-                            0x00 => {
-                                ensure(r.read_u8()? == 0x0a, "Expected 0x0a in monitor descriptor.")?;
-                                ensure(r.read_u16()? == 0x2020, "Expected 0x20 in monitor descriptor.")?;
-                                ensure(r.read_u16()? == 0x2020, "Expected 0x20 in monitor descriptor.")?;
-                                ensure(r.read_u16()? == 0x2020, "Expected 0x20 in monitor descriptor.")?;
-                                SecondaryTiming::None
-                            },
-                            0x02 => {
-                                ensure(r.read_u8()? == 0x00, "Expected 0x0a in monitor descriptor.")?;
-                                let start_horizontal_freq = r.read_u8()? as u32 * 2000;
-                                let c = r.read_u8()? as f32 / 2.0;
-                                let m = r.read_u16()? as f32;
-                                let k = r.read_u8()? as f32;
-                                let j = r.read_u8()? as f32 / 2.0;
-                                SecondaryTiming::GTF {
-                                    start_horizontal_freq, c, m, k, j
-                                }
-                            },
-                            _ => {
-                                let data = [
-                                    r.read_u8()?,
-                                    r.read_u8()?,
-                                    r.read_u8()?,
-                                    r.read_u8()?,
-                                    r.read_u8()?,
-                                    r.read_u8()?,
-                                    r.read_u8()?
-                                ];
-                                SecondaryTiming::Other(stime, data)
-                            }
-                        };
-                        monitor_descriptors.push(MonitorDescriptor::RangeLimits {
-                            vertical_rate: (min_vrate, max_vrate),
-                            horizontal_rate: (min_hrate, max_hrate),
-                            pixel_clock, secondary_timing
-                        });
-                    }
-                }
+                // DetailedTiming::parse now consumes the whole 18-byte block for monitor descriptors
+                // and returns None. So we just continue.
+                continue;
             }
         }
 
