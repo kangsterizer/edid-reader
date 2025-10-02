@@ -1,0 +1,110 @@
+use std::env;
+use std::fs;
+use anyhow::Result;
+use edid_rs::{EDID, Reader};
+
+fn main() -> Result<()> {
+    let args: Vec<String> = env::args().collect();
+
+    // No arguments or --list-displays: list outputs
+    if args.len() == 1 || (args.len() == 2 && &args[1] == "--list-displays") {
+        return list_outputs();
+    }
+
+    // Help
+    if args.len() == 2 && &args[1] == "--help" {
+        println!("EDID Reader");
+        println!("A simple utility to parse and display EDID information from a file.");
+        println!();
+        println!("USAGE:");
+        println!("    edid-reader");
+        println!("    edid-reader --list-displays");
+        println!("    edid-reader --read <path/to/edid-file>");
+        println!("    edid-reader --help");
+        println!();
+        println!("OPTIONS:");
+        println!("    --list-displays  List connected and enabled displays");
+        println!("    --read <path>    Path to the binary EDID file to parse");
+        println!("    --help           Show this help message");
+        return Ok(());
+    }
+
+    // Read EDID
+    if args.len() == 3 && &args[1] == "--read" {
+        return read_edid(&args[2]);
+    }
+
+    // All other cases are errors
+    eprintln!("Error: Invalid arguments.");
+    eprintln!("Usage: {} --read <path/to/edid-file>", args[0]);
+    eprintln!("Use --help for more information.");
+    Err(anyhow::anyhow!("Invalid arguments"))
+}
+
+fn read_edid(edid_path: &str) -> anyhow::Result<()> {
+    let edid_data = fs::read(edid_path)?;
+    let mut edid_slice = edid_data.as_slice();
+    let mut reader = Reader::new(&mut edid_slice);
+    let edid = EDID::parse(&mut reader).map_err(|e| anyhow::anyhow!("Failed to parse EDID: {:?}", e))?;
+
+    println!("\n--- EDID Information ---");
+    let mfg_id = edid.product.manufacturer_id;
+    let manufacturer = format!("{}{}{}", mfg_id.0, mfg_id.1, mfg_id.2);
+    println!("Manufacturer: {}", manufacturer);
+    println!("Product ID: {:#X}", edid.product.product_code);
+    println!("Production Week: {}", edid.product.manufacture_date.week);
+    println!("Production Year: {}", edid.product.manufacture_date.year);
+    println!("Serial Number: {}", edid.product.serial_number);
+    println!("EDID Version: {}.{}", edid.version.version, edid.version.revision);
+    println!("\n--- Display Parameters ---");
+    println!("Video Input: {:?}", edid.display.input);
+    if let Some(max_size) = edid.display.max_size {
+        println!("Screen Size: {}x{} cm", max_size.width, max_size.height);
+    }
+    if let Some(gamma) = edid.display.gamma {
+        println!("Gamma: {}", gamma);
+    }
+
+
+    Ok(())
+}
+
+fn list_outputs() -> anyhow::Result<()> {
+    println!("Connected and enabled outputs:");
+    let drm_dir = "/sys/class/drm/";
+    for entry in fs::read_dir(drm_dir)? {
+        let entry = entry?;
+        let path = entry.path();
+        if !path.is_dir() {
+            continue;
+        }
+
+        let file_name = match entry.file_name().into_string() {
+            Ok(s) => s,
+            Err(_) => continue,
+        };
+
+        // A connector directory typically contains a "status" file.
+        let status_path = path.join("status");
+        if !status_path.exists() {
+            continue;
+        }
+
+        if let Ok(status) = fs::read_to_string(&status_path) {
+            if status.trim() == "connected" {
+                let enabled_path = path.join("enabled");
+                if let Ok(enabled) = fs::read_to_string(&enabled_path) {
+                    if enabled.trim() == "enabled" {
+                        let edid_path = path.join("edid");
+                        if edid_path.exists() {
+                            println!("- {}: {}", file_name, edid_path.display());
+                        } else {
+                            println!("- {} (No EDID file found)", file_name);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
