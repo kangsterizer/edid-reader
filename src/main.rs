@@ -99,12 +99,22 @@ fn read_edid(edid_path: &str) -> anyhow::Result<()> {
                     pixel_clock_hz / 1_000_000.0
                 );
                 println!(
-                    "    H: {} active, {} blank, {} total",
-                    timing.h_active, timing.h_blank, h_total
+                    "    H: {} active ({} blank, {} total, front porch: {}, sync width: {}, back porch: {})",
+                    timing.h_active,
+                    timing.h_blank,
+                    h_total,
+                    timing.h_front_porch,
+                    timing.h_sync_pulse,
+                    timing.h_blank - timing.h_front_porch - timing.h_sync_pulse
                 );
                 println!(
-                    "    V: {} active, {} blank, {} total",
-                    timing.v_active, timing.v_blank, v_total
+                    "    V: {} active ({} blank, {} total, front porch: {}, sync width: {}, back porch: {})",
+                    timing.v_active,
+                    timing.v_blank,
+                    v_total,
+                    timing.v_front_porch,
+                    timing.v_sync_pulse,
+                    timing.v_blank - timing.v_front_porch - timing.v_sync_pulse
                 );
                 println!("    Image Size: {}x{} cm", timing.image_size.width, timing.image_size.height);
                 println!("    Border: {}x{}", timing.border.0, timing.border.1);

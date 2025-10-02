@@ -589,6 +589,10 @@ pub struct DetailedTiming {
     pub h_blank: u16,
     pub v_active: u16,
     pub v_blank: u16,
+    pub h_front_porch: u16,
+    pub h_sync_pulse: u16,
+    pub v_front_porch: u16,
+    pub v_sync_pulse: u16,
     /// Image size in centimetres.
     pub image_size: ImageSize,
     /// Border size in pixels.
@@ -630,11 +634,11 @@ impl DetailedTiming {
         let v_blank = vb_low | (((v_high & 0x0f) >> 0) << 8);
 
         // H/V Front Porch, H/V Sync Pulse Width from bytes 8, 9, 10, 11
-        let _h_front_porch = r.read_u8()? as u16;
-        let _h_sync_pulse = r.read_u8()? as u16;
+        let h_front_porch = r.read_u8()? as u16;
+        let h_sync_pulse = r.read_u8()? as u16;
         let v_fp_sp = r.read_u8()? as u16;
-        let _v_front_porch = (v_fp_sp >> 4) & 0x0f;
-        let _v_sync_pulse = v_fp_sp & 0x0f;
+        let v_front_porch = (v_fp_sp >> 4) & 0x0f;
+        let v_sync_pulse = v_fp_sp & 0x0f;
         let _high_bits = r.read_u8()? as u16;
 
         // Image size from bytes 12, 13, 14
@@ -659,6 +663,10 @@ impl DetailedTiming {
             h_blank,
             v_active,
             v_blank,
+            h_front_porch,
+            h_sync_pulse,
+            v_front_porch,
+            v_sync_pulse,
             image_size, 
             border, 
             interlaced, 

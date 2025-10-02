@@ -23,10 +23,10 @@ fn test_detailed_timing_output() {
     cmd.assert()
         .success()
         .stdout(predicate::str::contains("2880x1800@120.00hz (Pixel Clock 652.27Mhz)"))
-        .stdout(predicate::str::contains("H: 2880 active, 100 blank, 2980 total"))
-        .stdout(predicate::str::contains("V: 1800 active, 24 blank, 1824 total"))
+        .stdout(predicate::str::contains("H: 2880 active (100 blank, 2980 total, front porch: 32, sync width: 8, back porch: 60)"))
+        .stdout(predicate::str::contains("V: 1800 active (24 blank, 1824 total, front porch: 8, sync width: 8, back porch: 8)"))
         .stdout(predicate::str::contains("2880x1800@48.00hz (Pixel Clock 652.27Mhz)"))
-        .stdout(predicate::str::contains("V: 1800 active, 2760 blank, 4560 total"))
+        .stdout(predicate::str::contains("V: 1800 active (2760 blank, 4560 total, front porch: 8, sync width: 8, back porch: 2744)"))
         .stdout(predicate::str::contains("Timing 3").not());
 }
 
