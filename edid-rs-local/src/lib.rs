@@ -773,9 +773,9 @@ impl MonitorDescriptors {
     fn parse(r: &mut Reader) -> Result<(MonitorDescriptors, Vec<DetailedTiming>, Vec<StandardTiming>, Vec<WhitePoint>)> {
         let mut detailed_timings = vec![DetailedTiming::parse(r)?.ok_or("Expected detailed timing block.")?];
 
-        let mut standard_timings = Vec::new();
-        let mut monitor_descriptors = Vec::new();
-        let mut white_points = Vec::new();
+        let standard_timings = Vec::new();
+        let monitor_descriptors = Vec::new();
+        let white_points = Vec::new();
 
         for _ in 0..3 {
             if let Some(timing) = DetailedTiming::parse(r)? {
