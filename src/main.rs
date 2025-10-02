@@ -65,6 +65,16 @@ fn read_edid(edid_path: &str) -> anyhow::Result<()> {
         println!("Gamma: {}", gamma);
     }
 
+    println!("\n--- DPMS Features ---");
+    let dpms = &edid.display.dpms;
+    println!("  Standby Supported: {}", dpms.standby_supported);
+    println!("  Suspend Supported: {}", dpms.suspend_supported);
+    println!("  Low Power Supported: {}", dpms.low_power_supported);
+    println!("  Display Type: {:?}", dpms.display_type);
+    println!("  Default sRGB: {}", dpms.default_srgb);
+    println!("  Preferred Timing Mode: {}", dpms.preferred_timing_mode);
+    println!("  Default GTF Supported: {}", dpms.default_gtf_supported);
+
     println!("\n--- Detailed Timing Descriptors ---");
     for (i, timing) in edid.timings.detailed_timings.iter().enumerate() {
         println!("\n  Timing {}", i + 1);
