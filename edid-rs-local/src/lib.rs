@@ -583,8 +583,8 @@ pub struct StandardTiming {
 /// A non-standard timing with all parameters specified.
 #[derive(Debug, Clone)]
 pub struct DetailedTiming {
-    /// Given in kHz
-    pub pixel_clock_khz: u16,
+    /// Given in Hz
+    pub pixel_clock_hz: u32,
     pub h_active: u16,
     pub h_blank: u16,
     pub v_active: u16,
@@ -600,10 +600,10 @@ pub struct DetailedTiming {
 
 impl DetailedTiming {
     fn parse(r: &mut Reader) -> Result<Option<DetailedTiming>> {
-        let pixel_clock_khz = r.read_u16()?;
+        let pixel_clock_hz = r.read_u16()? as u32 * 10000;
         let ha_low = r.read_u8()? as u16;
 
-        if pixel_clock_khz == 0 {
+        if pixel_clock_hz == 0 {
             return Ok(None);
         }
 
@@ -644,7 +644,7 @@ impl DetailedTiming {
         let (interlaced, stereo, sync_type) = SyncType::parse(r)?;
 
         Ok(Some(DetailedTiming {
-            pixel_clock_khz,
+            pixel_clock_hz,
             h_active,
             h_blank,
             v_active,
