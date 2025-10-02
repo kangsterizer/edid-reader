@@ -96,6 +96,11 @@ fn read_edid(edid_path: &str) -> anyhow::Result<()> {
                     "    V: {} active, {} blank, {} total",
                     timing.v_active, timing.v_blank, v_total
                 );
+                println!("    Image Size: {}x{} cm", timing.image_size.width, timing.image_size.height);
+                println!("    Border: {}x{}", timing.border.0, timing.border.1);
+                println!("    Interlaced: {}", timing.interlaced);
+                println!("    Stereo: {:?}", timing.stereo);
+                println!("    Sync Type: {:?}", timing.sync_type);
             }
         }
     }

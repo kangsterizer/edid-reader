@@ -643,7 +643,7 @@ impl DetailedTiming {
         let size_high = r.read_u8()? as u16;
         let h_size = h_size_low | (((size_high & 0xf0) >> 4) << 8);
         let v_size = v_size_low | ((size_high & 0x0f) << 8);
-        let image_size = ImageSize { width: h_size as f32, height: v_size as f32 };
+        let image_size = ImageSize { width: h_size as f32 / 10.0, height: v_size as f32 / 10.0 };
 
         // Border from bytes 15, 16
         let h_border = r.read_u8()? as u16;
