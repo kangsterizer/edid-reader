@@ -1,33 +1,26 @@
 #![cfg_attr(feature = "no_std", no_std)]
 
 //! A pure-Rust crate to parse EDID data with `no_std` support. This crate does not include methods for gathering the data from the monitor.
-//! 
+//!
 //! To enable `no_std` support, ensure the `alloc` crate is available, use feature `no_std`, and then implement `edid_rs::Read` instead of `std::io::Read` for data sources.
-//! 
+//!
 //! ### Examples
-//! 
+//!
 //! Basic usage:
 //! ```rust
 //! extern crate edid_rs;
-//! 
+//!
 //! use std::io::Cursor;
-//! 
+//!
 //! fn main() {
-//!     let bytes = vec![...];
+//!     let bytes = vec![0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00, 0x04, 0x06, 0x9A, 0x40, 0x00, 0x00, 0x00, 0x00, 0x04, 0x17, 0x01, 0x04, 0x95, 0x21, 0x15, 0x78, 0x02, 0x6C, 0x5A, 0x99, 0x57, 0x55, 0x94, 0x27, 0x17, 0x50, 0x54, 0x00, 0x00, 0x00, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x02, 0x3A, 0x80, 0x18, 0x71, 0x38, 0x2D, 0x40, 0x58, 0x2C, 0x45, 0x00, 0x13, 0x2A, 0x21, 0x00, 0x00, 0x1E, 0x00, 0x00, 0x00, 0xFF, 0x00, 0x43, 0x6F, 0x6C, 0x6F, 0x72, 0x20, 0x4C, 0x43, 0x44, 0x0A, 0x20, 0x20, 0x20, 0x00, 0x00, 0x00, 0xFC, 0x00, 0x43, 0x6F, 0x6C, 0x6F, 0x72, 0x20, 0x4C, 0x43, 0x44, 0x0A, 0x20, 0x20, 0x20, 0x00, 0x00, 0x00, 0xFD, 0x00, 0x38, 0x4C, 0x1E, 0x53, 0x11, 0x00, 0x0A, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x01, 0x41];
 //!     println!("{:?}",
 //!         edid_rs::parse(&mut Cursor::new(bytes))
 //!     );
 //! }
 //! ```
-//! 
-//! Reading current monitor EDID on OSX:
-//! ```text
-//! $ ioreg -l -w0 -d0 -r -c AppleBacklightDisplay | grep IODisplayEDID - | tail -c 258 | head -c 256 | xxd -r -p | cargo run --example stdin
-//!    Compiling edid-rs v0.1.0 (../edid)
-//!     Finished dev [unoptimized + debuginfo] target(s) in 0.39s
-//!      Running `target/debug/examples/stdin`
-//! Ok(EDID { product: ProductInformation { manufacturer_id: ManufacturerID('\u{4}', '\u{0}', '\u{6}'), product_code: 40994, serial_number: 0, manufacture_date: ManufactureDate { week: 4, year: 2013 } }, version: Version { version: 1, revision: 4 }, display: DisplayParameters { input: Digital { dfp_compatible: true }, max_size: Some(ImageSize { width: 33.0, height: 21.0 }), gamma: Some(2.2), dpms: DPMSFeatures { standby_supported: false, suspend_supported: false, low_power_supported: false, display_type: Monochrome, default_srgb: false, preferred_timing_mode: true, default_gtf_supported: false } }, color: ColorCharacteristics { red: (0.6533203, 0.33398438), green: (0.2998047, 0.6201172), blue: (0.14648438, 0.049804688), white: (0.3125, 0.32910156), white_points: [] }, timings: Timings { established_timings: [], standard_timings: [], detailed_timings: [DetailedTiming { pixel_clock: 337750000, active: (2880, 1800), front_porch: (48, 3), sync_length: (32, 6), back_porch: (80, 43), image_size: ImageSize { width: 33.1, height: 20.7 }, border: (0, 0), interlaced: false, stereo: None, sync_type: Seperate { horizontal: Positive, vertical: Negative } }] }, descriptors: MonitorDescriptors([MonitorName("Color LCD"), ManufacturerDefined(0, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0])]), extensions: 0 })
-//! ```
+
+use byteorder::{ByteOrder, LittleEndian, ReadBytesExt};
 
 /// Trait which all data sources must implement. In a `std` environment,
 /// there is a blanket impl of `edid_rs::Read` for `std::io::Read`.
@@ -61,55 +54,6 @@ fn ensure(pred: bool, msg: &'static str) -> Result<()> {
     }
 }
 
-/// Used to parse the binary data from a Read value.
-pub struct Reader<'a> {
-    // The source we are reading from,
-    value: &'a mut dyn Read,
-    // and a 128-byte buffer of data.
-    buffer: Vec<u8>
-}
-
-impl<'a> Reader<'a> {
-    pub fn new<T: Read>(value: &'a mut T) -> Reader<'a> {
-        Reader {
-            value: value as &mut dyn Read, buffer: Vec::with_capacity(128)
-        }
-    }
-
-    // Get one character from the input.
-    fn get(&mut self) -> Result<u8> {
-        if self.buffer.len() == 0 {
-            self.buffer.resize(128, 0);
-            let num = self.value.read(self.buffer.as_mut()).ok_or("Error reading data!")?;
-            self.buffer.truncate(num);
-        }
-
-        if self.buffer.len() > 0 {
-            Ok(self.buffer.remove(0))
-        } else{
-            Err("Unexpectedly out of data!")
-        }
-    }
-
-    fn read_u8(&mut self) -> Result<u8> {
-        self.get()
-    }
-
-    // Both this and `read_u32` are little-endian.
-    fn read_u16(&mut self) -> Result<u16> {
-        Ok((self.read_u8()? as u16) | ((self.read_u8()? as u16) << 8))
-    }
-
-    fn read_u32(&mut self) -> Result<u32> {
-        Ok((self.read_u16()? as u32) | ((self.read_u16()? as u32) << 16))
-    }
-
-    // Big-endian version of `read_u16`
-    fn read_u16_be(&mut self) -> Result<u16> {
-        Ok((self.read_u8()? as u16) << 8 | ((self.read_u8()? as u16)))
-    }
-}
-
 /// The EDID information block.
 #[derive(Debug, Clone)]
 pub struct EDID {
@@ -130,10 +74,11 @@ pub struct EDID {
 }
 
 impl EDID {
-    pub fn parse(r: &mut Reader) -> Result<EDID> {
-        ensure(r.read_u32()? == 0xffffff00, "Invalid header.")?;
-        ensure(r.read_u32()? == 0x00ffffff, "Invalid header.")?;
-        
+    pub fn parse<R: ReadBytesExt>(r: &mut R) -> Result<EDID> {
+        let mut header = [0u8; 8];
+        r.read_exact(&mut header).map_err(|_| "Failed to read header")?;
+        ensure(header == [0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00], "Invalid header.")?;
+
         // Parse the different parts of the data,
         let product = ProductInformation::parse(r)?;
         let version = Version::parse(r)?;
@@ -142,7 +87,7 @@ impl EDID {
         let mut timings = Timings::parse(r)?;
         let (descriptors, mut detailed_timings, mut standard_timings, mut white) = MonitorDescriptors::parse(r)?;
 
-        // And do a little rearranging of the monitor descriptors to 
+        // And do a little rearranging of the monitor descriptors to
         // put the timing information all in one place.
         color.white_points.append(&mut white);
         timings.detailed_timings.append(&mut detailed_timings);
@@ -150,7 +95,7 @@ impl EDID {
 
         // Finish by reading how many extensions should follow this data.
         // We do not attempt to parse these in any way.
-        let extensions = r.read_u8()?;
+        let extensions = r.read_u8().map_err(|_| "Failed to read extensions")?;
 
         Ok(EDID {
             product, version, display, color, timings, descriptors, extensions
@@ -168,10 +113,10 @@ pub struct ProductInformation {
 }
 
 impl ProductInformation {
-    fn parse(r: &mut Reader) -> Result<ProductInformation> {
+    fn parse<R: ReadBytesExt>(r: &mut R) -> Result<ProductInformation> {
         let manufacturer_id = ManufacturerID::parse(r)?;
-        let product_code = r.read_u16()?;
-        let serial_number = r.read_u32()?;
+        let product_code = r.read_u16::<LittleEndian>().map_err(|_| "Failed to read product code")?;
+        let serial_number = r.read_u32::<LittleEndian>().map_err(|_| "Failed to read serial number")?;
         let manufacture_date = ManufactureDate::parse(r)?;
 
         Ok(ProductInformation {
@@ -185,11 +130,11 @@ impl ProductInformation {
 pub struct ManufacturerID(pub char, pub char, pub char);
 
 impl ManufacturerID {
-    fn parse(r: &mut Reader) -> Result<ManufacturerID> {
+    fn parse<R: ReadBytesExt>(r: &mut R) -> Result<ManufacturerID> {
         // The manufacturer ID is stored as three 5-bit
-        // characters in a 16-bit little endian field.
-        let k = r.read_u16_be()?;
-        let c1 = (((k & 0b0111110000000000) >> 10) +64) as u8;
+        // characters in a 16-bit big endian field.
+        let k = r.read_u16::<byteorder::BigEndian>().map_err(|_| "Failed to read manufacturer ID")?;
+        let c1 = (((k & 0b0111110000000000) >> 10) + 64) as u8;
         let c2 = (((k & 0b0000001111100000) >> 05) + 64) as u8;
         let c3 = (((k & 0b0000000000011111) >> 00) + 64) as u8;
         Ok(ManufacturerID(c1 as char, c2 as char, c3 as char))
@@ -204,9 +149,9 @@ pub struct ManufactureDate {
 }
 
 impl ManufactureDate {
-    fn parse(r: &mut Reader) -> Result<ManufactureDate> {
-        let week = r.read_u8()?;
-        let year = r.read_u8()? as u16 + 1990;
+    fn parse<R: ReadBytesExt>(r: &mut R) -> Result<ManufactureDate> {
+        let week = r.read_u8().map_err(|_| "Failed to read manufacture week")?;
+        let year = r.read_u8().map_err(|_| "Failed to read manufacture year")? as u16 + 1990;
 
         Ok(ManufactureDate { week, year })
     }
@@ -220,9 +165,9 @@ pub struct Version {
 }
 
 impl Version {
-    fn parse(r: &mut Reader) -> Result<Version> {
-        let version = r.read_u8()?;
-        let revision = r.read_u8()?;
+    fn parse<R: ReadBytesExt>(r: &mut R) -> Result<Version> {
+        let version = r.read_u8().map_err(|_| "Failed to read version")?;
+        let revision = r.read_u8().map_err(|_| "Failed to read revision")?;
 
         Ok(Version { version, revision })
     }
@@ -241,10 +186,10 @@ pub struct DisplayParameters {
 }
 
 impl DisplayParameters {
-    fn parse(r: &mut Reader) -> Result<DisplayParameters> {
+    fn parse<R: ReadBytesExt>(r: &mut R) -> Result<DisplayParameters> {
         let input = VideoInput::parse(r)?;
-        let max_width = r.read_u8()?;
-        let max_height = r.read_u8()?;
+        let max_width = r.read_u8().map_err(|_| "Failed to read max width")?;
+        let max_height = r.read_u8().map_err(|_| "Failed to read max height")?;
 
         let max_size = if max_width == 0 || max_height == 0 {
             None
@@ -255,7 +200,7 @@ impl DisplayParameters {
             })
         };
 
-        let gamma_val = r.read_u8()?;
+        let gamma_val = r.read_u8().map_err(|_| "Failed to read gamma")?;
         let gamma = if gamma_val == 0xff {
             None
         } else {
@@ -265,7 +210,7 @@ impl DisplayParameters {
         let dpms = DPMSFeatures::parse(r)?;
 
         Ok(DisplayParameters { input, max_size, gamma, dpms })
-    }   
+    }
 }
 
 /// Describes the format of the monitors video input.
@@ -286,8 +231,8 @@ pub enum VideoInput {
 }
 
 impl VideoInput {
-    fn parse(r: &mut Reader) -> Result<VideoInput> {
-        let val = r.read_u8()?;
+    fn parse<R: ReadBytesExt>(r: &mut R) -> Result<VideoInput> {
+        let val = r.read_u8().map_err(|_| "Failed to read video input")?;
         if val & (1 << 7) == 0 {
             let signal_level = match (val & 0b01100000) >> 5 {
                 0 => SignalLevel { high: 0.700, low: 0.300 },
@@ -346,15 +291,15 @@ pub struct DPMSFeatures {
     pub display_type: DisplayType,
     pub default_srgb: bool,
     /// If set, the preferred timing mode is specified
-    /// in the first detailed timing block. 
+    /// in the first detailed timing block.
     pub preferred_timing_mode: bool,
     /// If set, all timings from the standard GTF will work.
     pub default_gtf_supported: bool
 }
 
 impl DPMSFeatures {
-    fn parse(r: &mut Reader) -> Result<DPMSFeatures> {
-        let val = r.read_u8()?;
+    fn parse<R: ReadBytesExt>(r: &mut R) -> Result<DPMSFeatures> {
+        let val = r.read_u8().map_err(|_| "Failed to read DPMS features")?;
 
         Ok(DPMSFeatures {
             standby_supported: val & (1 << 7) > 0,
@@ -395,26 +340,18 @@ pub struct ColorCharacteristics {
 }
 
 impl ColorCharacteristics {
-    fn parse(r: &mut Reader) -> Result<ColorCharacteristics> {
-        let rg_low = r.read_u8()? as u16;
-        let bw_low = r.read_u8()? as u16;
-        let rh_x = r.read_u8()? as u16;
-        let rh_y = r.read_u8()? as u16;
-        let gh_x = r.read_u8()? as u16;
-        let gh_y = r.read_u8()? as u16;
-        let bh_x = r.read_u8()? as u16;
-        let bh_y = r.read_u8()? as u16;
-        let wh_x = r.read_u8()? as u16;
-        let wh_y = r.read_u8()? as u16;
+    fn parse<R: ReadBytesExt>(r: &mut R) -> Result<ColorCharacteristics> {
+        let mut buf = [0u8; 10];
+        r.read_exact(&mut buf).map_err(|_| "Failed to read color characteristics")?;
 
-        let red_x = (rh_x << 2 | (rg_low & 0b11000000) >> 6) as f32 / 1024.0;
-        let red_y = (rh_y << 2 | (rg_low & 0b00110000) >> 4) as f32 / 1024.0;
-        let green_x = (gh_x << 2 | (rg_low & 0b00001100) >> 2) as f32 / 1024.0;
-        let green_y = (gh_y << 2 | (rg_low & 0b00000011) >> 0) as f32 / 1024.0;
-        let blue_x = (bh_x << 2 | (bw_low & 0b11000000) >> 6) as f32 / 1024.0;
-        let blue_y = (bh_y << 2 | (bw_low & 0b00110000) >> 4) as f32 / 1024.0;
-        let white_x = (wh_x << 2 | (bw_low & 0b00001100) >> 2) as f32 / 1024.0;
-        let white_y = (wh_y << 2 | (bw_low & 0b00000011) >> 0) as f32 / 1024.0;
+        let red_x = (((buf[2] as u16) << 2) | ((buf[0] & 0b11000000) >> 6) as u16) as f32 / 1024.0;
+        let red_y = (((buf[3] as u16) << 2) | ((buf[0] & 0b00110000) >> 4) as u16) as f32 / 1024.0;
+        let green_x = (((buf[4] as u16) << 2) | ((buf[0] & 0b00001100) >> 2) as u16) as f32 / 1024.0;
+        let green_y = (((buf[5] as u16) << 2) | (buf[0] & 0b00000011) as u16) as f32 / 1024.0;
+        let blue_x = (((buf[6] as u16) << 2) | ((buf[1] & 0b11000000) >> 6) as u16) as f32 / 1024.0;
+        let blue_y = (((buf[7] as u16) << 2) | ((buf[1] & 0b00110000) >> 4) as u16) as f32 / 1024.0;
+        let white_x = (((buf[8] as u16) << 2) | ((buf[1] & 0b00001100) >> 2) as u16) as f32 / 1024.0;
+        let white_y = (((buf[9] as u16) << 2) | (buf[1] & 0b00000011) as u16) as f32 / 1024.0;
 
         Ok(ColorCharacteristics {
             red: (red_x, red_y),
@@ -449,83 +386,36 @@ pub struct Timings {
 }
 
 impl Timings {
-    fn parse(r: &mut Reader) -> Result<Timings> {
-        let mut ft = r.read_u16()?;
-
+    fn parse<R: ReadBytesExt>(r: &mut R) -> Result<Timings> {
         let mut established_timings = Vec::new();
-        if ft & 1 > 0 {
-            established_timings.push(EstablishedTiming::H800V600F60);
-        }
-        ft >>= 1;
-        if ft & 1 > 0 {
-            established_timings.push(EstablishedTiming::H800V600F56);
-        }
-        ft >>= 1;
-        if ft & 1 > 0 {
-            established_timings.push(EstablishedTiming::H640V480F75);
-        }
-        ft >>= 1;
-        if ft & 1 > 0 {
-            established_timings.push(EstablishedTiming::H640V480F72);
-        }
-        ft >>= 1;
-        if ft & 1 > 0 {
-            established_timings.push(EstablishedTiming::H640V480F67);
-        }
-        ft >>= 1;
-        if ft & 1 > 0 {
-            established_timings.push(EstablishedTiming::H640V480F60);
-        }
-        ft >>= 1;
-        if ft & 1 > 0 {
-            established_timings.push(EstablishedTiming::H720V400F88);
-        }
-        ft >>= 1;
-        if ft & 1 > 0 {
-            established_timings.push(EstablishedTiming::H720V400F70);
-        }
-        ft >>= 1;
-        if ft & 1 > 0 {
-            established_timings.push(EstablishedTiming::H1280V1024F75);
-        }
-        ft >>= 1;
-        if ft & 1 > 0 {
-            established_timings.push(EstablishedTiming::H1024V768F75);
-        }
-        ft >>= 1;
-        if ft & 1 > 0 {
-            established_timings.push(EstablishedTiming::H1024V768F70);
-        }
-        ft >>= 1;
-        if ft & 1 > 0 {
-            established_timings.push(EstablishedTiming::H1024V768F60);
-        }
-        ft >>= 1;
-        if ft & 1 > 0 {
-            established_timings.push(EstablishedTiming::H1024V768F87);
-        }
-        ft >>= 1;
-        if ft & 1 > 0 {
-            established_timings.push(EstablishedTiming::H832V624F75);
-        }
-        ft >>= 1;
-        if ft & 1 > 0 {
-            established_timings.push(EstablishedTiming::H800V600F75);
-        }
-        ft >>= 1;
-        if ft & 1 > 0 {
-            established_timings.push(EstablishedTiming::H800V600F72);
-        }
+        let mut buf = [0u8; 3];
+        r.read_exact(&mut buf).map_err(|_| "Failed to read established timings")?;
 
-        let ft = r.read_u8()?;
-        if ft & (1 << 7) > 0 {
-            established_timings.push(EstablishedTiming::H1152V870F75);
-        }
+        if buf[0] & 0b10000000 > 0 { established_timings.push(EstablishedTiming::H720V400F70); }
+        if buf[0] & 0b01000000 > 0 { established_timings.push(EstablishedTiming::H720V400F88); }
+        if buf[0] & 0b00100000 > 0 { established_timings.push(EstablishedTiming::H640V480F60); }
+        if buf[0] & 0b00010000 > 0 { established_timings.push(EstablishedTiming::H640V480F67); }
+        if buf[0] & 0b00001000 > 0 { established_timings.push(EstablishedTiming::H640V480F72); }
+        if buf[0] & 0b00000100 > 0 { established_timings.push(EstablishedTiming::H640V480F75); }
+        if buf[0] & 0b00000010 > 0 { established_timings.push(EstablishedTiming::H800V600F56); }
+        if buf[0] & 0b00000001 > 0 { established_timings.push(EstablishedTiming::H800V600F60); }
+
+        if buf[1] & 0b10000000 > 0 { established_timings.push(EstablishedTiming::H800V600F72); }
+        if buf[1] & 0b01000000 > 0 { established_timings.push(EstablishedTiming::H800V600F75); }
+        if buf[1] & 0b00100000 > 0 { established_timings.push(EstablishedTiming::H832V624F75); }
+        if buf[1] & 0b00010000 > 0 { established_timings.push(EstablishedTiming::H1024V768F87); }
+        if buf[1] & 0b00001000 > 0 { established_timings.push(EstablishedTiming::H1024V768F60); }
+        if buf[1] & 0b00000100 > 0 { established_timings.push(EstablishedTiming::H1024V768F70); }
+        if buf[1] & 0b00000010 > 0 { established_timings.push(EstablishedTiming::H1024V768F75); }
+        if buf[1] & 0b00000001 > 0 { established_timings.push(EstablishedTiming::H1280V1024F75); }
+
+        if buf[2] & 0b10000000 > 0 { established_timings.push(EstablishedTiming::H1152V870F75); }
+
 
         let mut standard_timings = Vec::new();
         for _ in 0..8 {
-            let low = r.read_u8()?;
-            let high = r.read_u8()?;
+            let low = r.read_u8().map_err(|_| "Failed to read standard timing low byte")?;
+            let high = r.read_u8().map_err(|_| "Failed to read standard timing high byte")?;
             if low == 1 && high == 1 {
                 continue;
             } else {
@@ -593,7 +483,7 @@ pub struct DetailedTiming {
     pub h_sync_pulse: u16,
     pub v_front_porch: u16,
     pub v_sync_pulse: u16,
-    /// Image size in centimetres.
+    /// Image size in millimetres.
     pub image_size: ImageSize,
     /// Border size in pixels.
     pub border: (u16, u16),
@@ -603,59 +493,36 @@ pub struct DetailedTiming {
 }
 
 impl DetailedTiming {
-    fn parse(r: &mut Reader) -> Result<Option<DetailedTiming>> {
-        let pixel_clock_hz = r.read_u16()? as u32 * 10000;
+    fn parse(r: &mut [u8]) -> Result<Option<DetailedTiming>> {
+        let pixel_clock_hz = LittleEndian::read_u16(&r[0..2]) as u32 * 10000;
 
         if pixel_clock_hz == 0 {
-            // Not a detailed timing descriptor. It's a monitor descriptor.
-            // Consume the rest of the 16 bytes of the block.
-            for _ in 0..16 {
-                r.read_u8()?;
-            }
             return Ok(None);
         }
 
-        let ha_low = r.read_u8()? as u16;
-
-        let hb_low = r.read_u8()? as u16;
-        let h_high = r.read_u8()? as u16;
-
-        let h_active = ha_low | (((h_high & 0xf0) >> 4) << 8);
+        let h_active = (r[2] as u16) | (((r[4] & 0xf0) as u16) << 4);
         if h_active == 0 {
             return Ok(None);
         }
-        let h_blank = hb_low | (((h_high & 0x0f) >> 0) << 8);
+        let h_blank = (r[3] as u16) | (((r[4] & 0x0f) as u16) << 8);
 
-        let va_low = r.read_u8()? as u16;
-        let vb_low = r.read_u8()? as u16;
-        let v_high = r.read_u8()? as u16;
+        let v_active = (r[5] as u16) | (((r[7] & 0xf0) as u16) << 4);
+        let v_blank = (r[6] as u16) | (((r[7] & 0x0f) as u16) << 8);
 
-        let v_active = va_low | (((v_high & 0xf0) >> 4) << 8);
-        let v_blank = vb_low | (((v_high & 0x0f) >> 0) << 8);
+        let h_front_porch = (r[8] as u16) | (((r[11] & 0b11000000) as u16) << 2);
+        let h_sync_pulse = (r[9] as u16) | (((r[11] & 0b00110000) as u16) << 4);
+        let v_front_porch = ((r[10] & 0xf0) >> 4) as u16 | (((r[11] & 0b00001100) as u16) << 2);
+        let v_sync_pulse = (r[10] & 0x0f) as u16 | (((r[11] & 0b00000011) as u16) << 4);
 
-        // H/V Front Porch, H/V Sync Pulse Width from bytes 8, 9, 10, 11
-        let h_front_porch = r.read_u8()? as u16;
-        let h_sync_pulse = r.read_u8()? as u16;
-        let v_fp_sp = r.read_u8()? as u16;
-        let v_front_porch = (v_fp_sp >> 4) & 0x0f;
-        let v_sync_pulse = v_fp_sp & 0x0f;
-        let _high_bits = r.read_u8()? as u16;
+        let h_size = (r[12] as u16) | (((r[14] & 0xf0) as u16) << 4);
+        let v_size = (r[13] as u16) | (((r[14] & 0x0f) as u16) << 8);
+        let image_size = ImageSize { width: h_size as f32, height: v_size as f32 };
 
-        // Image size from bytes 12, 13, 14
-        let h_size_low = r.read_u8()? as u16;
-        let v_size_low = r.read_u8()? as u16;
-        let size_high = r.read_u8()? as u16;
-        let h_size = h_size_low | (((size_high & 0xf0) >> 4) << 8);
-        let v_size = v_size_low | ((size_high & 0x0f) << 8);
-        let image_size = ImageSize { width: h_size as f32 / 10.0, height: v_size as f32 / 10.0 };
-
-        // Border from bytes 15, 16
-        let h_border = r.read_u8()? as u16;
-        let v_border = r.read_u8()? as u16;
+        let h_border = r[15] as u16;
+        let v_border = r[16] as u16;
         let border = (h_border, v_border);
 
-        // Flags from byte 17
-        let (interlaced, stereo, sync_type) = SyncType::parse(r)?;
+        let (interlaced, stereo, sync_type) = SyncType::parse(r[17])?;
 
         Ok(Some(DetailedTiming {
             pixel_clock_hz,
@@ -667,10 +534,10 @@ impl DetailedTiming {
             h_sync_pulse,
             v_front_porch,
             v_sync_pulse,
-            image_size, 
-            border, 
-            interlaced, 
-            stereo, 
+            image_size,
+            border,
+            interlaced,
+            stereo,
             sync_type
         }))
     }
@@ -708,9 +575,7 @@ pub enum SyncType {
 }
 
 impl SyncType {
-    fn parse(r: &mut Reader) -> Result<(bool, StereoType, SyncType)> {
-        let val = r.read_u8()?;
-
+    fn parse(val: u8) -> Result<(bool, StereoType, SyncType)> {
         let interlaced = val & (1 << 7) > 0;
         let stereo = match (val & (1 << 6) > 0, val & (1 << 5) > 0, val & (1 << 0) > 0) {
             (false, false, _) => StereoType::None,
@@ -778,20 +643,29 @@ pub enum SyncPolarity {
 pub struct MonitorDescriptors(pub Vec<MonitorDescriptor>);
 
 impl MonitorDescriptors {
-    fn parse(r: &mut Reader) -> Result<(MonitorDescriptors, Vec<DetailedTiming>, Vec<StandardTiming>, Vec<WhitePoint>)> {
-        let mut detailed_timings = vec![DetailedTiming::parse(r)?.ok_or("Expected detailed timing block.")?];
-
+    fn parse<R: ReadBytesExt>(r: &mut R) -> Result<(MonitorDescriptors, Vec<DetailedTiming>, Vec<StandardTiming>, Vec<WhitePoint>)> {
+        let mut detailed_timings = Vec::new();
+        let mut monitor_descriptors = Vec::new();
         let standard_timings = Vec::new();
-        let monitor_descriptors = Vec::new();
         let white_points = Vec::new();
 
-        for _ in 0..3 {
-            if let Some(timing) = DetailedTiming::parse(r)? {
+        for _ in 0..4 {
+            let mut buf = [0u8; 18];
+            r.read_exact(&mut buf).map_err(|_| "Failed to read monitor descriptor")?;
+            if let Some(timing) = DetailedTiming::parse(&mut buf)? {
                 detailed_timings.push(timing);
             } else {
-                // DetailedTiming::parse now consumes the whole 18-byte block for monitor descriptors
-                // and returns None. So we just continue.
-                continue;
+                // Monitor descriptor
+                let descriptor_type = buf[3];
+                match descriptor_type {
+                    0xFF => monitor_descriptors.push(MonitorDescriptor::SerialNumber(String::from_utf8_lossy(&buf[5..]).trim_end().to_string())),
+                    0xFE => monitor_descriptors.push(MonitorDescriptor::OtherString(String::from_utf8_lossy(&buf[5..]).trim_end().to_string())),
+                    0xFD => { /* Range Limits */ }
+                    0xFC => monitor_descriptors.push(MonitorDescriptor::MonitorName(String::from_utf8_lossy(&buf[5..]).trim_end().to_string())),
+                    0xFB => { /* White Point */ }
+                    0xFA => { /* Standard Timing Identifiers */ }
+                    _ => {}
+                }
             }
         }
 
@@ -836,6 +710,6 @@ pub enum SecondaryTiming {
 }
 
 /// Parse EDID data from a Read value.
-pub fn parse<T: Read + 'static>(value: &mut T) -> Result<EDID> {
-    EDID::parse(&mut Reader::new(value))
+pub fn parse<R: std::io::Read>(value: &mut R) -> Result<EDID> {
+    EDID::parse(value)
 }

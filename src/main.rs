@@ -1,51 +1,39 @@
-use std::env;
 use std::fs;
 use anyhow::Result;
-use edid_rs::{EDID, Reader};
+use clap::Parser;
+use edid_rs::EDID;
+
+#[derive(Parser, Debug)]
+#[command(author, version, about, long_about = None)]
+struct Args {
+    /// Path to the binary EDID file to parse
+    #[arg(short, long)]
+    read: Option<String>,
+
+    /// List connected and enabled displays (Linux only)
+    #[arg(short, long, default_value_t = false)]
+    list_displays: bool,
+}
 
 fn main() -> Result<()> {
-    let args: Vec<String> = env::args().collect();
+    let args = Args::parse();
 
-    // No arguments or --list-displays: list outputs
-    if args.len() == 1 || (args.len() == 2 && &args[1] == "--list-displays") {
+    if let Some(path) = args.read {
+        return read_edid(&path);
+    }
+
+    // If --read is not provided, default to listing displays.
+    if cfg!(target_os = "linux") {
         return list_outputs();
+    } else {
+        eprintln!("Error: --list-displays is only supported on Linux.");
+        Err(anyhow::anyhow!("Unsupported OS"))
     }
-
-    // Help
-    if args.len() == 2 && &args[1] == "--help" {
-        println!("EDID Reader");
-        println!("A simple utility to parse and display EDID information from a file.");
-        println!();
-        println!("USAGE:");
-        println!("    edid-reader");
-        println!("    edid-reader --list-displays");
-        println!("    edid-reader --read <path/to/edid-file>");
-        println!("    edid-reader --help");
-        println!();
-        println!("OPTIONS:");
-        println!("    --list-displays  List connected and enabled displays");
-        println!("    --read <path>    Path to the binary EDID file to parse");
-        println!("    --help           Show this help message");
-        return Ok(());
-    }
-
-    // Read EDID
-    if args.len() == 3 && &args[1] == "--read" {
-        return read_edid(&args[2]);
-    }
-
-    // All other cases are errors
-    eprintln!("Error: Invalid arguments.");
-    eprintln!("Usage: {} --read <path/to/edid-file>", args[0]);
-    eprintln!("Use --help for more information.");
-    Err(anyhow::anyhow!("Invalid arguments"))
 }
 
 fn read_edid(edid_path: &str) -> anyhow::Result<()> {
     let edid_data = fs::read(edid_path)?;
-    let mut edid_slice = edid_data.as_slice();
-    let mut reader = Reader::new(&mut edid_slice);
-    let edid = EDID::parse(&mut reader).map_err(|e| anyhow::anyhow!("Failed to parse EDID: {:?}", e))?;
+    let edid = EDID::parse(&mut edid_data.as_slice()).map_err(|e| anyhow::anyhow!("Failed to parse EDID: {:?}", e))?;
 
     println!("\n--- EDID Information ---");
     let mfg_id = edid.product.manufacturer_id;
@@ -56,6 +44,7 @@ fn read_edid(edid_path: &str) -> anyhow::Result<()> {
     println!("Production Year: {}", edid.product.manufacture_date.year);
     println!("Serial Number: {}", edid.product.serial_number);
     println!("EDID Version: {}.{}", edid.version.version, edid.version.revision);
+
     println!("\n--- Display Parameters ---");
     println!("Video Input: {:?}", edid.display.input);
     if let Some(max_size) = edid.display.max_size {
@@ -75,60 +64,62 @@ fn read_edid(edid_path: &str) -> anyhow::Result<()> {
     println!("  Preferred Timing Mode: {}", dpms.preferred_timing_mode);
     println!("  Default GTF Supported: {}", dpms.default_gtf_supported);
 
-    println!("\n--- Detailed Timing Descriptors ---");
-    for (i, timing) in edid.timings.detailed_timings.iter().enumerate() {
-        println!("\n  Timing {}", i + 1);
-        let pixel_clock_hz = timing.pixel_clock_hz as f64;
-        let h_active = timing.h_active as f64;
-        let h_blank = timing.h_blank as f64;
-        let v_active = timing.v_active as f64;
-        let v_blank = timing.v_blank as f64;
+    if !edid.timings.detailed_timings.is_empty() {
+        println!("\n--- Detailed Timing Descriptors ---");
+        for (i, timing) in edid.timings.detailed_timings.iter().enumerate() {
+            if i > 0 {
+                println!();
+            }
+            println!("  Timing {}", i + 1);
+            let pixel_clock_mhz = timing.pixel_clock_hz as f64 / 1_000_000.0;
+            let h_active = timing.h_active as u32;
+            let h_blank = timing.h_blank as u32;
+            let v_active = timing.v_active as u32;
+            let v_blank = timing.v_blank as u32;
 
-        if pixel_clock_hz > 0.0 {
-            let h_total = h_active + h_blank;
-            let v_total = v_active + v_blank;
+            if pixel_clock_mhz > 0.0 {
+                let h_total = h_active + h_blank;
+                let v_total = v_active + v_blank;
 
-            if v_total > 0.0 {
-                let refresh_rate = pixel_clock_hz / (h_total * v_total);
+                if v_total > 0 {
+                    let refresh_rate = timing.pixel_clock_hz as f64 / (h_total * v_total) as f64;
 
-                println!(
-                    "  {}x{}@{:.2}hz (Pixel Clock {:.2}Mhz)",
-                    timing.h_active,
-                    timing.v_active,
-                    refresh_rate,
-                    pixel_clock_hz / 1_000_000.0
-                );
-                println!(
-                    "    H: {} active ({} blank, {} total, front porch: {}, sync width: {}, back porch: {})",
-                    timing.h_active,
-                    timing.h_blank,
-                    h_total,
-                    timing.h_front_porch,
-                    timing.h_sync_pulse,
-                    timing.h_blank - timing.h_front_porch - timing.h_sync_pulse
-                );
-                println!(
-                    "    V: {} active ({} blank, {} total, front porch: {}, sync width: {}, back porch: {})",
-                    timing.v_active,
-                    timing.v_blank,
-                    v_total,
-                    timing.v_front_porch,
-                    timing.v_sync_pulse,
-                    timing.v_blank - timing.v_front_porch - timing.v_sync_pulse
-                );
-                println!("    Image Size: {}x{} cm", timing.image_size.width, timing.image_size.height);
-                println!("    Border: {}x{}", timing.border.0, timing.border.1);
-                println!("    Interlaced: {}", timing.interlaced);
-                println!("    Stereo: {:?}", timing.stereo);
-                println!("    Sync Type: {:?}", timing.sync_type);
+                    println!(
+                        "  {}x{}@{:.2}hz (Pixel Clock {:.2}Mhz)",
+                        h_active, v_active, refresh_rate, pixel_clock_mhz
+                    );
+                    println!(
+                        "    H: {} active ({} blank, {} total, front porch: {}, sync width: {}, back porch: {})",
+                        h_active,
+                        h_blank,
+                        h_total,
+                        timing.h_front_porch,
+                        timing.h_sync_pulse,
+                        h_blank - timing.h_front_porch as u32 - timing.h_sync_pulse as u32
+                    );
+                    println!(
+                        "    V: {} active ({} blank, {} total, front porch: {}, sync width: {}, back porch: {})",
+                        v_active,
+                        v_blank,
+                        v_total,
+                        timing.v_front_porch,
+                        timing.v_sync_pulse,
+                        v_blank - timing.v_front_porch as u32 - timing.v_sync_pulse as u32
+                    );
+                    println!("    Image Size: {}x{} mm", timing.image_size.width, timing.image_size.height);
+                    println!("    Border: {}x{}", timing.border.0, timing.border.1);
+                    println!("    Interlaced: {}", timing.interlaced);
+                    println!("    Stereo: {:?}", timing.stereo);
+                    println!("    Sync Type: {:?}", timing.sync_type);
+                }
             }
         }
     }
 
-
     Ok(())
 }
 
+#[cfg(target_os = "linux")]
 fn list_outputs() -> anyhow::Result<()> {
     println!("Connected and enabled outputs:");
     let drm_dir = "/sys/class/drm/";
@@ -144,7 +135,6 @@ fn list_outputs() -> anyhow::Result<()> {
             Err(_) => continue,
         };
 
-        // A connector directory typically contains a "status" file.
         let status_path = path.join("status");
         if !status_path.exists() {
             continue;

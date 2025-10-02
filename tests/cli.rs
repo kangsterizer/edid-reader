@@ -33,18 +33,30 @@ fn test_detailed_timing_output() {
 #[test]
 fn test_no_args_lists_displays() {
     let mut cmd = Command::cargo_bin("edid-reader").unwrap();
-    cmd.assert()
-        .success()
-        .stdout(predicate::str::contains("Connected and enabled outputs:"));
+    if cfg!(target_os = "linux") {
+        cmd.assert()
+            .success()
+            .stdout(predicate::str::contains("Connected and enabled outputs:"));
+    } else {
+        cmd.assert()
+            .failure()
+            .stderr(predicate::str::contains("Error: --list-displays is only supported on Linux."));
+    }
 }
 
 #[test]
 fn test_list_displays_flag() {
     let mut cmd = Command::cargo_bin("edid-reader").unwrap();
     cmd.arg("--list-displays");
-    cmd.assert()
-        .success()
-        .stdout(predicate::str::contains("Connected and enabled outputs:"));
+    if cfg!(target_os = "linux") {
+        cmd.assert()
+            .success()
+            .stdout(predicate::str::contains("Connected and enabled outputs:"));
+    } else {
+        cmd.assert()
+            .failure()
+            .stderr(predicate::str::contains("Error: --list-displays is only supported on Linux."));
+    }
 }
 
 #[test]
@@ -53,7 +65,7 @@ fn test_help_flag() {
     cmd.arg("--help");
     cmd.assert()
         .success()
-        .stdout(predicate::str::contains("USAGE:"));
+        .stdout(predicate::str::contains("Usage: edid-reader [OPTIONS]"));
 }
 
 #[test]
@@ -62,7 +74,7 @@ fn test_invalid_argument() {
     cmd.arg("--invalid-arg");
     cmd.assert()
         .failure()
-        .stderr(predicate::str::contains("Error: Invalid arguments."));
+        .stderr(predicate::str::contains("error: unexpected argument '--invalid-arg' found"));
 }
 
 #[test]

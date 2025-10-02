@@ -3,5 +3,8 @@ name = "edid-rs"
 version = "0.1.0"
 edition = "2021"
 
+[dependencies]
+byteorder = { version = "1.4", features = ["std"] }
+
 [features]
 no_std = []

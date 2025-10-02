@@ -1,10 +1,11 @@
 [package]
 name = "edid-reader"
 version = "0.1.0"
-edition = "2024"
+edition = "2021"
 
 [dependencies]
 anyhow = "1.0.100"
+clap = { version = "4.5.4", features = ["derive"] }
 edid-rs = { path = "edid-rs-local" }
 
 [dev-dependencies]
